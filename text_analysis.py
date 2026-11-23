@@ -42,18 +42,18 @@ def compute_topic_importance_score(text: str, analyzer: SentimentIntensityAnalyz
     words = re.findall(r"[a-zA-Z0-9_+-]+", text.lower())
     word_count = max(len(words), 1)
 
-    # Higher tech/AI term density boosts how relevant/important the article is to the topic
+    # Topic relevance weight based on tech/AI keyword share
     topic_hits = sum(1 for w in words if w in TOPIC_KEYWORDS)
     topic_density = topic_hits / word_count
-    topic_multiplier = 0.5 + min(topic_density * 25.0, 2.0)
+    topic_weight = 0.6 + min(topic_density * 15.0, 0.9)
 
-    # Longer articles generally carry slightly more substantive coverage
-    length_factor = min(1.0 + math.log10(max(word_count, 10)) / 3.0, 2.0)
+    # Gentle length scaling so articles don't all max out at the ceiling
+    length_weight = 0.8 + min(math.log10(max(word_count, 10)) / 5.0, 0.6)
 
     sentiment = analyzer.polarity_scores(text)
     compound = sentiment["compound"]
 
-    # Force a clear positive or negative direction even when VADER is nearly neutral
+    # Ensure every item has a clear positive or negative direction
     if abs(compound) < 0.05:
         pos_words = sum(1 for w in words if w in {"launch", "growth", "breakthrough", "boost", "gain", "win", "improve", "safe"})
         neg_words = sum(1 for w in words if w in {"risk", "breach", "ban", "drop", "fall", "outage", "threat", "layoff", "lawsuit"})
@@ -63,14 +63,18 @@ def compute_topic_importance_score(text: str, analyzer: SentimentIntensityAnalyz
         direction_sign = 1.0 if compound > 0 else -1.0
         base_strength = abs(compound)
 
-    raw_score = direction_sign * base_strength * topic_multiplier * length_factor * 10.0
-    score = round(float(np.clip(raw_score, -10.0, 10.0)), 3)
+    # Keep scores on a realistic -10 to +10 scale with natural variation
+    raw_score = direction_sign * base_strength * topic_weight * length_weight * 7.5
+    score = round(float(np.clip(raw_score, -10.0, 10.0)), 2)
     direction = "positive" if score >= 0 else "negative"
     return score, direction
 
 
 def run_text_analysis(input_csv: str = "scraped_articles.csv") -> pd.DataFrame:
-    df = pd.read_csv(input_csv).dropna(subset=["url", "text"]).drop_duplicates(subset=["url"])
+    df = pd.read_csv(input_csv, encoding="utf-8").dropna(subset=["url", "text"]).drop_duplicates(subset=["url"])
+    # Exclude BBC audio/radio play pages so we analyze text articles
+    df = df[~df["url"].str.contains("/sounds/", na=False)].copy()
+
     analyzer = SentimentIntensityAnalyzer()
 
     summaries: list[str] = []
@@ -78,8 +82,9 @@ def run_text_analysis(input_csv: str = "scraped_articles.csv") -> pd.DataFrame:
     directions: list[str] = []
 
     for text in df["text"]:
-        summaries.append(summarize_with_tfidf(str(text), max_sentences=2))
-        sc, dr = compute_topic_importance_score(str(text), analyzer)
+        clean_text = str(text).replace("Â£", "£")
+        summaries.append(summarize_with_tfidf(clean_text, max_sentences=2))
+        sc, dr = compute_topic_importance_score(clean_text, analyzer)
         scores.append(sc)
         directions.append(dr)
 
@@ -95,9 +100,9 @@ def run_text_analysis(input_csv: str = "scraped_articles.csv") -> pd.DataFrame:
     print(preview[["url", "summary_short", "score", "direction"]].to_markdown(index=False))
 
     # Save required CSV and Excel deliverables with url, summary, and score
-    result_df[["url", "summary", "score"]].to_csv("articles_analysis.csv", index=False)
+    result_df[["url", "summary", "score"]].to_csv("articles_analysis.csv", index=False, encoding="utf-8-sig")
     result_df[["url", "summary", "score"]].to_excel("articles_analysis.xlsx", index=False)
-    print("\nSaved articles_analysis.csv and articles_analysis.xlsx")
+    print(f"\nAnalyzed {len(result_df)} articles and saved articles_analysis.csv and articles_analysis.xlsx")
     return result_df
 
 
