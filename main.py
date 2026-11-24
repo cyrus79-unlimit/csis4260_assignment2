@@ -1,16 +1,8 @@
-# This is a sample Python script.
+from scraper_and_benchmark import collect_articles
+from text_analysis import run_text_analysis
 
-# Press Shift+F10 to execute it or replace it with your code.
-# Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
-
-
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press Ctrl+F8 to toggle the breakpoint.
-
-
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('PyCharm')
-
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+if __name__ == "__main__":
+    # Run scraping first, then analyze the collected articles
+    df_articles = collect_articles(target_count=60)
+    df_articles.to_csv("scraped_articles.csv", index=False, encoding="utf-8-sig")
+    run_text_analysis("scraped_articles.csv")
